@@ -1,0 +1,13 @@
+{
+  "name": "quiz-site",
+  "version": "1.0.0",
+  "private": true,
+  "description": "内部培训答题网站（Cloudflare Pages + Functions + D1）",
+  "scripts": {
+    "dev": "wrangler pages dev public",
+    "deploy": "wrangler pages deploy public"
+  },
+  "devDependencies": {
+    "wrangler": "^3.90.0"
+  }
+}
