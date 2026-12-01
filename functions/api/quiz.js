@@ -1,7 +1,7 @@
 // GET /api/quiz?count=10&category=xxx  抽题并开始一次答题
 import { json, requireLogin, publicQuestion } from './_lib.js';
 
-export async function onGet(context) {
+export async function onRequestGet(context) {
   const { request, env, data } = context;
   const denied = requireLogin(context);
   if (denied) return denied;

@@ -1,7 +1,7 @@
 // GET /api/admin/users  员工列表（只有管理员能看，永远不返回密码）
 import { json, requireLogin } from '../_lib.js';
 
-export async function onGet(context) {
+export async function onRequestGet(context) {
   const denied = requireLogin(context);
   if (denied) return denied;
   if (!context.data.user || context.data.user.role !== 'admin') {

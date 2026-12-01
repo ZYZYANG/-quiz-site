@@ -3,7 +3,7 @@
 // 答案只在这里比对，前端拿不到正确答案
 import { json, requireLogin, readJson, normalizeAnswer } from './_lib.js';
 
-export async function onPost(context) {
+export async function onRequestPost(context) {
   const { request, env, data } = context;
   const denied = requireLogin(context);
   if (denied) return denied;

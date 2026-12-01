@@ -98,7 +98,7 @@ function buildItem(raw) {
   };
 }
 
-export async function onGet(context) {
+export async function onRequestGet(context) {
   const denied = await requireAdmin(context);
   if (denied) return denied;
 
@@ -144,7 +144,7 @@ export async function onGet(context) {
   return json({ total: countRow ? countRow.n : 0, items });
 }
 
-export async function onPost(context) {
+export async function onRequestPost(context) {
   const denied = await requireAdmin(context);
   if (denied) return denied;
 
@@ -193,7 +193,7 @@ export async function onPost(context) {
   return json({ ok: true, inserted: valid.length, failed: errors.length, errors });
 }
 
-export async function onDelete(context) {
+export async function onRequestDelete(context) {
   const denied = await requireAdmin(context);
   if (denied) return denied;
 

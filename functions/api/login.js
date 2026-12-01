@@ -1,7 +1,7 @@
 // POST /api/login  登录
 import { hashPassword, json, randomHex, readJson, sessionCookie, SESSION_MAX_AGE } from './_lib.js';
 
-export async function onPost({ request, env }) {
+export async function onRequestPost({ request, env }) {
   const body = await readJson(request);
   if (!body || typeof body !== 'object') return json({ error: '请求格式错误' }, 400);
 

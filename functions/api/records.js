@@ -1,7 +1,7 @@
 // GET /api/records  我的成绩记录（只返回已交卷的）
 import { json, requireLogin } from './_lib.js';
 
-export async function onGet(context) {
+export async function onRequestGet(context) {
   const { env, data } = context;
   const denied = requireLogin(context);
   if (denied) return denied;

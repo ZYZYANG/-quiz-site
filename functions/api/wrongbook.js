@@ -1,7 +1,7 @@
 // GET /api/wrongbook  错题本：按错的次数从多到少排，带正确答案和解析
 import { json, requireLogin } from './_lib.js';
 
-export async function onGet(context) {
+export async function onRequestGet(context) {
   const { env, data } = context;
   const denied = requireLogin(context);
   if (denied) return denied;

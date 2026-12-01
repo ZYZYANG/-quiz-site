@@ -4,7 +4,7 @@ import { hashPassword, json, randomHex, readJson, sessionCookie, SESSION_MAX_AGE
 
 const USERNAME_RE = /^[A-Za-z0-9_]{3,20}$/;
 
-export async function onPost({ request, env }) {
+export async function onRequestPost({ request, env }) {
   const body = await readJson(request);
   if (!body || typeof body !== 'object') return json({ error: '请求格式错误' }, 400);
 
