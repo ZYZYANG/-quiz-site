@@ -7,6 +7,6 @@ compatibility_date = "2026-01-01"
 # D1 数据库绑定（本地 `wrangler pages dev` 时需要取消下面三行的注释并填入数据库 ID；
 # 线上请在 Cloudflare 控制台 Pages 项目的 Settings → Bindings 里绑定，变量名必须是 DB）
 # [[d1_databases]]
-# binding = "DB"
-# database_name = "quiz-db"
-# database_id = "在这里粘贴你的数据库 ID（UUID 形式）"
+binding = "DB"
+database_name = "quiz-db"
+database_id = "6ae5d699-cdc8-4402-a263-412961ee51a7"
