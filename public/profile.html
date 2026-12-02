@@ -27,6 +27,7 @@
       <button type="button" data-view="records">我的成绩</button>
       <button type="button" data-view="wrong">错题本</button>
       <button type="button" data-view="account">账号</button>
+      <button type="button" data-view="scores" id="scores-tab" hidden>用户成绩</button>
       <button type="button" data-view="users" id="users-tab" hidden>用户管理</button>
     </nav>
 
@@ -130,6 +131,107 @@
         </label>
         <button type="button" class="btn primary block" id="pwd-submit">保存新密码</button>
         <p class="msg" id="pwd-msg"></p>
+      </div>
+    </section>
+
+    <!-- 用户成绩（仅管理员） -->
+    <section id="view-scores" hidden>
+      <div class="card">
+        <div class="row" style="margin-bottom:12px">
+          <h2 class="grow" style="margin:0">用户成绩</h2>
+          <button type="button" class="btn small" id="scores-refresh">刷新</button>
+        </div>
+        <p class="muted" style="margin-top:0">
+          这里能看到全部员工的成绩：谁考了几次、每场考试谁通过了、每一次交卷的逐题对错。只有管理员能看到。
+        </p>
+
+        <div class="tabs" id="score-tabs">
+          <button type="button" class="tab active" data-sub="summary">每人汇总</button>
+          <button type="button" class="tab" data-sub="exam">按考试成绩单</button>
+          <button type="button" class="tab" data-sub="records">全部交卷明细</button>
+        </div>
+
+        <!-- 每人汇总 -->
+        <div id="sub-summary">
+          <div class="filter-row">
+            <input type="text" id="sum-search" placeholder="搜索登录名或姓名" />
+            <select id="sum-sort">
+              <option value="id">按人员顺序</option>
+              <option value="avg_desc">平均分从高到低</option>
+              <option value="avg_asc">平均分从低到高</option>
+              <option value="attempts_desc">交卷次数从多到少</option>
+              <option value="recent">最近交卷优先</option>
+            </select>
+            <span class="grow"></span>
+            <button type="button" class="btn small" id="sum-export">导出 CSV</button>
+          </div>
+          <p class="muted" id="sum-stats"></p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>姓名</th><th>登录名</th><th>状态</th><th>交卷次数</th>
+                  <th>平均分</th><th>最高分</th><th>最低分</th><th>最近一次</th><th>最近交卷</th>
+                </tr>
+              </thead>
+              <tbody id="sum-body"></tbody>
+            </table>
+          </div>
+          <p class="empty" id="sum-empty" hidden>还没有员工账号。</p>
+        </div>
+
+        <!-- 按考试成绩单 -->
+        <div id="sub-exam" hidden>
+          <div class="filter-row">
+            <select id="exam-select"></select>
+            <span class="grow"></span>
+            <button type="button" class="btn small" id="exam-export">导出 CSV</button>
+          </div>
+          <p class="muted" id="exam-score-stats"></p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>姓名</th><th>登录名</th><th>状态</th><th>得分</th>
+                  <th>答对</th><th>用时</th><th>交卷时间</th><th>是否按时</th>
+                </tr>
+              </thead>
+              <tbody id="exam-score-body"></tbody>
+            </table>
+          </div>
+          <p class="empty" id="exam-score-empty" hidden>请先在上面的下拉框里选一场考试。</p>
+        </div>
+
+        <!-- 全部交卷明细 -->
+        <div id="sub-records" hidden>
+          <div class="filter-row">
+            <select id="rec-exam"></select>
+            <select id="rec-user"></select>
+            <select id="rec-sort">
+              <option value="recent">最近交卷优先</option>
+              <option value="oldest">最早交卷优先</option>
+              <option value="score_desc">得分从高到低</option>
+              <option value="score_asc">得分从低到高</option>
+            </select>
+            <span class="grow"></span>
+            <button type="button" class="btn small" id="rec-export">导出 CSV</button>
+          </div>
+          <p class="muted" id="rec-stats"></p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>姓名</th><th>交卷时间</th><th>类型</th><th>得分</th>
+                  <th>答对</th><th>用时</th><th>结果</th><th>明细</th>
+                </tr>
+              </thead>
+              <tbody id="rec-body"></tbody>
+            </table>
+          </div>
+          <p class="empty" id="rec-empty" hidden>没有符合条件的交卷记录。</p>
+        </div>
+
+        <p class="msg" id="scores-msg"></p>
       </div>
     </section>
 
