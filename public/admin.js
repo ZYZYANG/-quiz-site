@@ -292,6 +292,12 @@
     const items = state.parsedItems;
     if (items.length === 0) return;
 
+    // 整批一次发过去：同一次导入的题目 created_at 必须相同，才能被当成「同一个导入批次」
+    if (items.length > 500) {
+      showMsg(msg, `一次最多导入 500 道题，现在有 ${items.length} 道，请分两次导入`, false);
+      return;
+    }
+
     $('import-btn').disabled = true;
     showMsg(msg, '正在导入…', true);
 
@@ -299,21 +305,20 @@
     const allErrors = [];
 
     try {
-      for (let i = 0; i < items.length; i += 200) {
-        const chunk = items.slice(i, i + 200);
-        const result = await api('/api/admin/questions', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ items: chunk }),
-        });
-        inserted += result.inserted || 0;
-        (result.errors || []).forEach((e) => allErrors.push(e));
-      }
+      const result = await api('/api/admin/questions', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ items }),
+      });
+      inserted = result.inserted || 0;
+      (result.errors || []).forEach((e) => allErrors.push(e));
+
       showMsg(msg, `导入完成：成功 ${inserted} 道${allErrors.length ? '，失败 ' + allErrors.length + ' 道' : ''}`, true);
       $('import-text').value = '';
       $('import-preview').textContent = '';
       state.parsedItems = [];
       loadList();
+      loadBatches();
     } catch (err) {
       showMsg(msg, err.message || '导入失败', false);
     } finally {
@@ -376,7 +381,7 @@
   }
 
   function updatePickSelectedCount() {
-    $('pick-selected-count').textContent = `已选 ${state.selectedQuestionIds.size} 道题`;
+    $('pick-selected-count').textContent = `已选 ${state.selectedQuestionIds.size} 道题 · 已下架的题目不会出现在勾选列表里`;
   }
 
   function updateAssigneeCount() {
@@ -428,11 +433,21 @@
     try {
       const q = keyword ? '&q=' + encodeURIComponent(keyword) : '';
       const data = await api('/api/admin/questions?limit=100' + q);
-      const items = data.items || [];
+      const all = data.items || [];
+      // 已下架的题目不能用于组卷，勾选列表里直接不显示
+      const items = all.filter((item) => item.active);
+      const hidden = all.length - items.length;
+
       if (items.length === 0) {
-        box.appendChild(el('div', { class: 'muted', text: '没有匹配的题目' }));
+        box.appendChild(
+          el('div', {
+            class: 'muted',
+            text: hidden > 0 ? `匹配到的 ${hidden} 道题都已下架，不能用来组卷` : '没有匹配的题目',
+          })
+        );
         return;
       }
+
       items.forEach((item) => {
         const input = el('input', { type: 'checkbox', value: String(item.id) });
         if (state.selectedQuestionIds.has(item.id)) input.checked = true;
@@ -448,11 +463,52 @@
           ])
         );
       });
+
+      const notes = [`只显示前 ${items.length} 条，用搜索定位其它题目`];
+      if (hidden > 0) notes.unshift(`已跳过 ${hidden} 道已下架题目`);
       box.appendChild(
-        el('div', { class: 'muted', style: 'font-size:.78rem;padding-top:6px', text: `只显示前 ${items.length} 条，用搜索定位其它题目` })
+        el('div', { class: 'muted', style: 'font-size:.78rem;padding-top:6px', text: notes.join('；') })
       );
     } catch (err) {
       box.appendChild(el('div', { class: 'muted', text: err.message || '题目加载失败' }));
+    }
+  }
+
+  // 导入批次下拉框（选题方式选「用某一次导入的题目」时用）
+  async function loadBatches() {
+    const select = $('pick-batch');
+    const previous = select.value;
+    select.innerHTML = '';
+    try {
+      const data = await api('/api/admin/batches');
+      const items = data.items || [];
+      if (items.length === 0) {
+        select.appendChild(el('option', { value: '', text: '题库还是空的，请先导入题目' }));
+        return;
+      }
+      items.forEach((item) => {
+        const usable = item.active_count > 0;
+        const label =
+          `${formatTime(item.batch)} 导入（共 ${item.total} 题` +
+          (item.active_count === item.total ? '' : `，可用 ${item.active_count} 题`) +
+          '）' +
+          (item.latest ? ' ← 最近一次' : '') +
+          (usable ? '' : ' ✗ 已全部下架，不可用');
+        const option = el('option', { value: String(item.batch), text: label });
+        if (!usable) option.disabled = true;
+        select.appendChild(option);
+      });
+
+      // 默认选最近一次「还能用」的批次；用户上次选的批次如果还能用，就保留他的选择
+      const keep = previous && items.some((item) => String(item.batch) === previous && item.active_count > 0);
+      if (keep) {
+        select.value = previous;
+      } else {
+        const firstUsable = items.find((item) => item.active_count > 0);
+        if (firstUsable) select.value = String(firstUsable.batch);
+      }
+    } catch (err) {
+      select.appendChild(el('option', { value: '', text: err.message || '批次加载失败' }));
     }
   }
 
@@ -486,6 +542,10 @@
     if ($('pick-mode').value === 'manual') {
       if (state.selectedQuestionIds.size === 0) return showMsg(msg, '请至少勾选一道题目', false);
       body.question_ids = Array.from(state.selectedQuestionIds);
+    } else if ($('pick-mode').value === 'batch') {
+      const batch = Number($('pick-batch').value);
+      if (!batch) return showMsg(msg, '还没有可用的导入批次，请先导入题库，或改用其它选题方式', false);
+      body.pick = { batch };
     } else {
       body.pick = {
         category: $('pick-category').value,
@@ -642,7 +702,10 @@
       $('view-' + key).hidden = key !== name;
     });
     if (name === 'list') loadList($('search-input').value.trim());
-    if (name === 'exams') loadExams();
+    if (name === 'exams') {
+      loadExams();
+      loadBatches();
+    }
   }
 
   async function init() {
@@ -685,6 +748,7 @@
     // 考试发布表单
     $('exam-deadline').value = localDatetimeValue(Date.now() + 7 * 86400000);
     await loadCategoriesInto($('pick-category'));
+    await loadBatches();
 
     $('exam-audience').addEventListener('change', () => {
       const pick = $('exam-audience').value === 'pick';
@@ -693,10 +757,12 @@
     });
 
     $('pick-mode').addEventListener('change', () => {
-      const manual = $('pick-mode').value === 'manual';
-      $('manual-box').hidden = !manual;
-      $('random-box').hidden = manual;
-      if (manual) loadPicker($('pick-search').value.trim());
+      const mode = $('pick-mode').value;
+      $('manual-box').hidden = mode !== 'manual';
+      $('random-box').hidden = mode !== 'random';
+      $('batch-box').hidden = mode !== 'batch';
+      if (mode === 'manual') loadPicker($('pick-search').value.trim());
+      if (mode === 'batch') loadBatches();
     });
 
     $('pick-search-btn').addEventListener('click', () => loadPicker($('pick-search').value.trim()));
