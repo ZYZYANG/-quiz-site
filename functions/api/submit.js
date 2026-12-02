@@ -100,5 +100,22 @@ export async function onRequestPost(context) {
 
   await env.DB.batch(statements);
 
-  return json({ ok: true, run_id: runId, total, correct: correctCount, score, review });
+  // 如果是正式的待办考试，附带及格线与考试信息，前端好显示「通过 / 未通过」
+  let exam = null;
+  if (run.exam_id) {
+    const row = await env.DB.prepare('SELECT id, title, pass_score, deadline FROM exams WHERE id = ?')
+      .bind(run.exam_id)
+      .first();
+    if (row) {
+      exam = {
+        id: row.id,
+        title: row.title,
+        pass_score: row.pass_score,
+        passed: score >= row.pass_score,
+        on_time: now <= row.deadline,
+      };
+    }
+  }
+
+  return json({ ok: true, run_id: runId, total, correct: correctCount, score, review, exam });
 }
