@@ -1,11 +1,19 @@
-// 答题主页：抽题、作答、交卷、成绩、错题本
+// 答题页：自由练习 / 正式考试 / 错题重练
+//   普通打开        → 自由练习（随机抽题）
+//   ?exam=12        → 进入考试，题目由管理员发布时固定
+//   ?from=wrong     → 错题重练，只抽自己答错过的题
 (function () {
   const $ = (id) => document.getElementById(id);
 
+  const params = new URLSearchParams(window.location.search);
+  const examId = Number(params.get('exam')) || 0;
+  const fromWrong = params.get('from') === 'wrong';
+
   const state = {
     user: null,
-    run: null, // { run_id, questions: [...] }
+    run: null, // { run_id, questions: [...], exam?: {...} }
     busy: false,
+    mode: examId > 0 ? 'exam' : fromWrong ? 'wrong' : 'practice',
   };
 
   const TYPE_LABEL = { single: '单选题', multiple: '多选题', judge: '判断题' };
@@ -59,26 +67,115 @@
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
   }
 
-  function formatDuration(seconds) {
-    if (!seconds && seconds !== 0) return '-';
-    const m = Math.floor(seconds / 60);
-    const s = seconds % 60;
-    return m > 0 ? `${m} 分 ${s} 秒` : `${s} 秒`;
+  // 截止时间的人话版本：「今天截止 / 明天截止 / 3 天后截止」
+  function dueText(ms) {
+    const diff = ms - Date.now();
+    if (diff <= 0) return '已截止';
+    const days = Math.ceil(diff / 86400000);
+    if (days <= 1) {
+      const hours = Math.ceil(diff / 3600000);
+      return hours <= 1 ? '不到 1 小时截止' : `约 ${hours} 小时后截止`;
+    }
+    if (days === 2) return '明天截止';
+    return `${days - 1} 天后截止`;
   }
 
-  // ---------- 视图切换 ----------
-  function switchView(name) {
-    document.querySelectorAll('.nav button').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.view === name);
-    });
-    ['quiz', 'records', 'wrong'].forEach((key) => {
-      $('view-' + key).hidden = key !== name;
-    });
-    if (name === 'records') loadRecords();
-    if (name === 'wrong') loadWrongBook();
+  // 「开始一次自由练习」和「待办考试」两块一起显示 / 一起隐藏
+  function setHome(visible) {
+    $('practice-home').hidden = !visible;
+  }
+
+  // ---------- 待办考试 ----------
+  async function loadTodoExams() {
+    const list = $('todo-exam-list');
+    const empty = $('todo-empty');
+    const card = $('todo-card');
+    list.innerHTML = '';
+    empty.hidden = true;
+    card.hidden = false;
+
+    try {
+      const data = await api('/api/exams');
+      // 只显示还没考的；已通过和已逾期不在这里出现
+      const pending = (data.items || []).filter((item) => item.status === 'todo' || item.status === 'started');
+
+      if (pending.length === 0) {
+        empty.hidden = false;
+        return;
+      }
+
+      pending.forEach((exam) => {
+        const btn = el('button', {
+          type: 'button',
+          class: 'btn small primary',
+          text: exam.status === 'started' ? '继续作答' : '开始考试',
+        });
+        btn.addEventListener('click', () => {
+          window.location.href = '/app.html?exam=' + exam.id;
+        });
+
+        list.appendChild(
+          el('div', { class: 'exam-item' }, [
+            el('div', { class: 'row' }, [
+              el('div', { class: 'exam-title grow', text: exam.title }),
+              el('span', { class: 'badge ok', text: exam.status === 'started' ? '进行中' : '待考' }),
+            ]),
+            el('div', { class: 'exam-meta' }, [
+              el('span', { text: `${exam.question_count} 题` }),
+              el('span', { text: `及格 ${exam.pass_score} 分` }),
+              el('span', { text: `截止 ${formatTime(exam.deadline)}` }),
+              el('span', { text: dueText(exam.deadline) }),
+            ]),
+            el('div', { class: 'row' }, [btn]),
+          ])
+        );
+      });
+    } catch (err) {
+      empty.hidden = false;
+      empty.textContent = err.message || '待办考试加载失败';
+    }
   }
 
   // ---------- 抽题 ----------
+  function showFatal(text) {
+    const msg = $('quiz-msg');
+    setHome(true);
+    showMsg(msg, text, false);
+    const btn = el('button', {
+      type: 'button',
+      class: 'btn block',
+      text: '返回我的主页',
+      style: 'margin-top:10px',
+      onclick: () => {
+        window.location.href = '/profile.html';
+      },
+    });
+    $('setup-card').appendChild(btn);
+  }
+
+  async function startExam() {
+    const head = $('exam-head');
+    head.classList.remove('hidden');
+    setHome(false);
+    showMsg($('quiz-msg'), '', true);
+
+    try {
+      const data = await api('/api/exams', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ exam_id: examId }),
+      });
+      state.run = data;
+      $('exam-title').textContent = data.exam.title;
+      $('exam-deadline').textContent = `截止 ${formatTime(data.exam.deadline)}`;
+      $('exam-desc').textContent = data.exam.description || '';
+      renderQuiz();
+    } catch (err) {
+      head.classList.add('hidden');
+      showFatal(err.message || '进入考试失败');
+    }
+  }
+
   async function startQuiz() {
     const msg = $('quiz-msg');
     if (state.busy) return;
@@ -90,7 +187,9 @@
       const count = $('count-select').value;
       const category = $('category-select').value;
       const query = new URLSearchParams({ count });
-      if (category) query.set('category', category);
+      if (fromWrong) query.set('from', 'wrong');
+      else if (category) query.set('category', category);
+
       const data = await api('/api/quiz?' + query.toString());
       state.run = data;
       renderQuiz();
@@ -107,10 +206,12 @@
     const list = $('question-list');
     list.innerHTML = '';
     $('quiz-area').hidden = false;
-    $('setup-card').hidden = true;
+    setHome(false);
     $('result-area').hidden = true;
     $('submit-msg').textContent = '';
-    $('quiz-progress').textContent = `共 ${state.run.questions.length} 题`;
+    $('quiz-progress').textContent = state.run.resumed
+      ? `共 ${state.run.questions.length} 题 · 接着上次继续做`
+      : `共 ${state.run.questions.length} 题`;
 
     state.run.questions.forEach((q, index) => {
       const options = Array.isArray(q.options) && q.options.length
@@ -129,7 +230,6 @@
         });
         const label = el('label', { class: 'opt' }, [input, el('span', { text: `${opt.key}. ${opt.text}` })]);
         input.addEventListener('change', () => {
-          // 单选和复选框都用同一套高亮逻辑：哪个被勾上就高亮哪个
           const group = label.parentNode;
           group.querySelectorAll('.opt').forEach((node) => {
             const box = node.querySelector('input');
@@ -196,33 +296,88 @@
     const area = $('result-area');
     area.innerHTML = '';
     $('quiz-area').hidden = true;
-    $('setup-card').hidden = false;
+    setHome(false);
+    $('exam-head').classList.add('hidden');
     area.hidden = false;
 
-    const passText = result.score >= 60 ? '及格' : '未及格';
-    const passClass = result.score >= 60 ? 'ok' : 'err';
+    const isExam = !!result.exam;
+    const passText = isExam
+      ? result.exam.passed
+        ? '考试通过'
+        : '未通过'
+      : result.score >= 60
+        ? '及格'
+        : '未及格';
+    const passClass = (isExam ? result.exam.passed : result.score >= 60) ? 'ok' : 'err';
+
+    const badges = [
+      el('span', { class: 'badge ' + passClass, text: passText }),
+      el('span', { class: 'badge', text: `答对 ${result.correct} / ${result.total}` }),
+    ];
+    if (isExam) {
+      badges.push(el('span', { class: 'badge', text: `及格线 ${result.exam.pass_score} 分` }));
+      if (result.exam.on_time === false) badges.push(el('span', { class: 'badge err', text: '逾期提交' }));
+    }
+
+    const actions = [];
+    if (isExam) {
+      actions.push(
+        el('button', {
+          type: 'button',
+          class: 'btn small',
+          text: '返回答题页',
+          onclick: () => {
+            window.location.href = '/app.html';
+          },
+        })
+      );
+      actions.push(
+        el('button', {
+          type: 'button',
+          class: 'btn small primary',
+          text: '回我的主页',
+          onclick: () => {
+            window.location.href = '/profile.html#exams';
+          },
+        })
+      );
+    } else {
+      actions.push(
+        el('button', {
+          type: 'button',
+          class: 'btn small',
+          text: '再来一次',
+          onclick: () => {
+            area.hidden = true;
+            setHome(true);
+            loadTodoExams();
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          },
+        })
+      );
+      actions.push(
+        el('button', {
+          type: 'button',
+          class: 'btn small',
+          text: '去错题本',
+          onclick: () => {
+            window.location.href = '/profile.html#wrong';
+          },
+        })
+      );
+    }
 
     area.appendChild(
       el('div', { class: 'card' }, [
+        isExam ? el('div', { class: 'q-meta', text: result.exam.title }) : null,
         el('div', { class: 'result-head' }, [
           el('div', { class: 'score-big', text: String(result.score) }),
           el('div', {}, [
-            el('div', { text: '分' , class: 'muted' }),
-            el('div', { class: 'row', style: 'margin-top:6px' }, [
-              el('span', { class: 'badge ' + passClass, text: passText }),
-              el('span', { class: 'badge', text: `答对 ${result.correct} / ${result.total}` }),
-            ]),
+            el('div', { text: '分', class: 'muted' }),
+            el('div', { class: 'row', style: 'margin-top:6px' }, badges),
           ]),
           el('div', { class: 'grow' }),
-          el('button', {
-            type: 'button',
-            class: 'btn small',
-            text: '再来一次',
-            onclick: () => {
-              area.hidden = true;
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            },
-          }),
+          el('div', { class: 'row' }, actions),
         ]),
       ])
     );
@@ -258,70 +413,6 @@
     state.run = null;
   }
 
-  // ---------- 成绩记录 ----------
-  async function loadRecords() {
-    const body = $('records-body');
-    body.innerHTML = '';
-    $('records-empty').hidden = true;
-    try {
-      const data = await api('/api/records');
-      if (!data.records || data.records.length === 0) {
-        $('records-empty').hidden = false;
-        return;
-      }
-      data.records.forEach((r) => {
-        body.appendChild(
-          el('tr', {}, [
-            el('td', { text: formatTime(r.submitted_at) }),
-            el('td', { text: `${r.score} 分`, class: 'num' }),
-            el('td', { text: `${r.correct} / ${r.total}`, class: 'num' }),
-            el('td', { text: formatDuration(r.spent_seconds), class: 'num' }),
-          ])
-        );
-      });
-    } catch (err) {
-      $('records-empty').hidden = false;
-      $('records-empty').textContent = err.message || '加载失败';
-    }
-  }
-
-  // ---------- 错题本 ----------
-  async function loadWrongBook() {
-    const list = $('wrong-list');
-    list.innerHTML = '';
-    $('wrong-empty').hidden = true;
-    $('wrong-count').textContent = '加载中…';
-
-    try {
-      const data = await api('/api/wrongbook');
-      const items = data.items || [];
-      $('wrong-count').textContent = items.length ? `共 ${items.length} 道错题，按错误次数排序` : '';
-      if (items.length === 0) {
-        $('wrong-empty').hidden = false;
-        return;
-      }
-
-      items.forEach((q) => {
-        const optNodes = (q.options || []).map((opt) =>
-          el('div', { class: 'opt' + (opt.key === q.answer ? ' correct' : '') }, [
-            el('span', { text: `${opt.key}. ${opt.text}` }),
-          ])
-        );
-        list.appendChild(
-          el('div', { class: 'q-card' }, [
-            el('div', { class: 'q-meta', text: `${TYPE_LABEL[q.type] || '题目'}${q.category ? ' · ' + q.category : ''} · 错 ${q.wrong_times} 次` }),
-            el('div', { class: 'q-stem', text: q.stem }),
-            el('div', {}, optNodes),
-            el('div', { class: 'muted', style: 'margin-top:8px', text: `正确答案：${q.answer}` }),
-            q.explanation ? el('div', { class: 'explain', text: '解析：' + q.explanation }) : null,
-          ])
-        );
-      });
-    } catch (err) {
-      $('wrong-count').textContent = err.message || '加载失败';
-    }
-  }
-
   // ---------- 初始化 ----------
   async function init() {
     try {
@@ -337,7 +428,36 @@
       return;
     }
 
-    // 分类下拉框
+    $('start-btn').addEventListener('click', startQuiz);
+    $('submit-btn').addEventListener('click', submitQuiz);
+    $('quit-btn').addEventListener('click', () => {
+      if (state.mode === 'exam') {
+        if (!window.confirm('现在离开，本次作答不会保存，但考试机会还在，可以再点「继续作答」。确定离开吗？')) return;
+        window.location.href = '/profile.html#exams';
+        return;
+      }
+      if (!window.confirm('放弃本次答题？已作答的内容不会保存。')) return;
+      state.run = null;
+      $('quiz-area').hidden = true;
+      setHome(true);
+      $('question-list').innerHTML = '';
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+    $('logout-btn').addEventListener('click', async () => {
+      try {
+        await fetch('/api/logout', { method: 'POST', credentials: 'same-origin' });
+      } catch {
+        /* 忽略 */
+      }
+      window.location.replace('/index.html');
+    });
+
+    if (state.mode === 'exam') {
+      startExam();
+      return;
+    }
+
+    // 分类下拉框（考试模式下用不到）
     try {
       const data = await api('/api/categories');
       const select = $('category-select');
@@ -348,29 +468,17 @@
       /* 分类加载失败不影响答题 */
     }
 
-    document.querySelectorAll('.nav button').forEach((btn) => {
-      btn.addEventListener('click', () => switchView(btn.dataset.view));
-    });
+    if (state.mode === 'wrong') {
+      $('setup-card').querySelector('h2').textContent = '错题重练';
+      $('setup-card').querySelector('p.muted').textContent = '只抽你在错题本里出现过的题目，答对后仍会保留在错题本里，可以反复练到会为止。';
+      $('start-btn').textContent = '开始重练错题';
+      $('count-select').value = '10';
+      startQuiz();
+      return;
+    }
 
-    $('start-btn').addEventListener('click', startQuiz);
-    $('submit-btn').addEventListener('click', submitQuiz);
-    $('quit-btn').addEventListener('click', () => {
-      if (!window.confirm('放弃本次答题？已作答的内容不会保存。')) return;
-      state.run = null;
-      $('quiz-area').hidden = true;
-      $('setup-card').hidden = false;
-      $('question-list').innerHTML = '';
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    });
-    $('wrong-refresh').addEventListener('click', loadWrongBook);
-    $('logout-btn').addEventListener('click', async () => {
-      try {
-        await fetch('/api/logout', { method: 'POST', credentials: 'same-origin' });
-      } catch {
-        /* 忽略 */
-      }
-      window.location.replace('/index.html');
-    });
+    // 普通模式：加载下方的待办考试
+    loadTodoExams();
   }
 
   init();
