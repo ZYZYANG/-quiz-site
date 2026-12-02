@@ -149,9 +149,22 @@
           <span>选题方式</span>
           <select id="pick-mode">
             <option value="random">按分类随机抽题（发布时抽一次，所有人题目相同）</option>
+            <option value="batch">用某一次导入的题目（整批）</option>
             <option value="manual">手动勾选题目</option>
           </select>
         </label>
+
+        <div id="batch-box" hidden>
+          <label class="field">
+            <span>选择导入批次</span>
+            <select id="pick-batch">
+              <option value="">加载中…</option>
+            </select>
+          </label>
+          <p class="hint-box" id="batch-hint">
+            默认选中最近一次导入，也可以选更早的批次。只统计还在启用状态的题目，已下架的不算；整批都被下架的批次会显示为不可选。
+          </p>
+        </div>
 
         <div id="random-box">
           <div class="form-grid">
@@ -175,7 +188,7 @@
             <button type="button" class="btn small" id="pick-clear">清空已选</button>
           </div>
           <div class="check-list" id="pick-list"></div>
-          <p class="hint-box" id="pick-selected-count">已选 0 道题</p>
+          <p class="hint-box" id="pick-selected-count">已选 0 道题（已下架的题目不会出现在这里）</p>
         </div>
 
         <button type="button" class="btn primary block" id="exam-publish" style="margin-top:16px">发布考试</button>
