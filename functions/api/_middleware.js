@@ -10,7 +10,7 @@ export async function onRequest(context) {
   data.user = null;
   if (token) {
     const row = await env.DB.prepare(
-      `SELECT u.id, u.username, u.display_name, u.role
+      `SELECT u.id, u.username, u.display_name, u.role, u.created_at
          FROM sessions s
          JOIN users u ON u.id = s.user_id
         WHERE s.token = ? AND s.expires_at > ? AND u.active = 1`
