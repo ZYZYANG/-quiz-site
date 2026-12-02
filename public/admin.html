@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#2563eb" />
   <title>题库管理 · 内部培训答题系统</title>
   <link rel="stylesheet" href="/styles.css" />
+  <script src="/theme.js"></script>
 </head>
 <body>
   <header class="topbar">
@@ -13,6 +14,8 @@
       <div class="brand">题库管理</div>
       <span class="who" id="who"></span>
       <a class="btn small" href="/app.html">去答题</a>
+      <a class="btn small" href="/profile.html">我的</a>
+      <button type="button" class="icon-btn" data-theme-toggle title="切换深色模式">🌙</button>
       <button type="button" class="btn small" id="logout-btn">退出</button>
     </div>
   </header>
@@ -21,7 +24,7 @@
     <nav class="nav">
       <button type="button" class="active" data-view="import">批量导入</button>
       <button type="button" data-view="list">题库列表</button>
-      <button type="button" data-view="users">员工</button>
+      <button type="button" data-view="exams">考试管理</button>
     </nav>
 
     <!-- 批量导入 -->
@@ -97,20 +100,118 @@
       </div>
     </section>
 
-    <!-- 员工 -->
-    <section id="view-users" hidden>
+    <!-- 考试管理 -->
+    <section id="view-exams" hidden>
       <div class="card">
-        <h2>员工账号</h2>
-        <p class="muted">查看谁注册了、谁已经考过。停用账号请在 D1 里把 users.active 改成 0。</p>
+        <h2>发布一场考试</h2>
+        <p class="muted" style="margin-top:0">
+          发布后员工会在「我的 → 待办考试」里看到。所有人拿到的是同一套、同顺序的题目；逾期后入口自动关闭。
+        </p>
+
+        <label class="field">
+          <span>考试名称</span>
+          <input type="text" id="exam-title" placeholder="例如：2026 年第一季度安全生产考核" maxlength="60" />
+        </label>
+
+        <label class="field">
+          <span>说明（可空）</span>
+          <input type="text" id="exam-desc" placeholder="例如：请在截止前完成，80 分及格" maxlength="200" />
+        </label>
+
+        <div class="form-grid">
+          <label class="field">
+            <span>及格线（百分制）</span>
+            <input type="number" id="exam-pass" value="60" min="0" max="100" />
+          </label>
+          <label class="field">
+            <span>截止时间</span>
+            <input type="datetime-local" id="exam-deadline" />
+          </label>
+        </div>
+
+        <label class="field">
+          <span>发布范围</span>
+          <select id="exam-audience">
+            <option value="all">全部员工</option>
+            <option value="pick">指定人员</option>
+          </select>
+        </label>
+
+        <div id="assignee-box" hidden>
+          <label class="field">
+            <span>选择参加这场考试的人</span>
+            <div class="check-list" id="assignee-list"></div>
+          </label>
+          <p class="hint-box" id="assignee-count">已选 0 人</p>
+        </div>
+
+        <label class="field" style="margin-top:8px">
+          <span>选题方式</span>
+          <select id="pick-mode">
+            <option value="random">按分类随机抽题（发布时抽一次，所有人题目相同）</option>
+            <option value="manual">手动勾选题目</option>
+          </select>
+        </label>
+
+        <div id="random-box">
+          <div class="form-grid">
+            <label class="field">
+              <span>分类</span>
+              <select id="pick-category">
+                <option value="">全部分类</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>抽多少题</span>
+              <input type="number" id="pick-count" value="10" min="1" max="200" />
+            </label>
+          </div>
+        </div>
+
+        <div id="manual-box" hidden>
+          <div class="row" style="margin-bottom:8px">
+            <input type="text" id="pick-search" class="grow" placeholder="搜索题干，回车查询" />
+            <button type="button" class="btn" id="pick-search-btn">查询</button>
+            <button type="button" class="btn small" id="pick-clear">清空已选</button>
+          </div>
+          <div class="check-list" id="pick-list"></div>
+          <p class="hint-box" id="pick-selected-count">已选 0 道题</p>
+        </div>
+
+        <button type="button" class="btn primary block" id="exam-publish" style="margin-top:16px">发布考试</button>
+        <p class="msg" id="exam-msg"></p>
+      </div>
+
+      <div class="card">
+        <div class="row" style="margin-bottom:12px">
+          <h2 class="grow" style="margin:0">已发布的考试</h2>
+          <button type="button" class="btn small" id="exam-reload">刷新</button>
+        </div>
         <div class="table-wrap">
           <table>
             <thead>
-              <tr><th>登录名</th><th>姓名</th><th>角色</th><th>已考次数</th><th>最近考试</th></tr>
+              <tr><th>考试</th><th>题数</th><th>及格线</th><th>截止时间</th><th>完成</th><th>状态</th><th>操作</th></tr>
             </thead>
-            <tbody id="users-body"></tbody>
+            <tbody id="exam-body"></tbody>
           </table>
         </div>
-        <p class="empty" id="users-empty" hidden>还没有员工注册。</p>
+        <p class="empty" id="exam-empty" hidden>还没有发布过考试。</p>
+        <p class="msg" id="exam-list-msg"></p>
+      </div>
+
+      <div class="card" id="exam-detail" hidden>
+        <div class="row" style="margin-bottom:12px">
+          <h2 class="grow" style="margin:0" id="detail-title">参考名单</h2>
+          <button type="button" class="btn small" id="detail-close">收起</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>登录名</th><th>姓名</th><th>状态</th><th>得分</th><th>交卷时间</th></tr>
+            </thead>
+            <tbody id="detail-body"></tbody>
+          </table>
+        </div>
       </div>
     </section>
 
