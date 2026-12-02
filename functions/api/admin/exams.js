@@ -150,14 +150,35 @@ export async function onRequestPost(context) {
     if (assigneeIds.length === 0) return json({ error: '选择「指定人员」时至少要勾选一个人' }, 400);
   }
 
-  // 题目：要么直接给题目 id 列表，要么给「按分类随机抽 N 题」由服务端现场抽
+  // 题目：三种来源，按优先级依次尝试
+  //   1) question_ids   手动勾选
+  //   2) pick.batch     某一批导入的题目（整批，按 id 顺序）
+  //   3) pick.category + pick.count  按分类随机抽
   let questionIds = (Array.isArray(body.question_ids) ? body.question_ids : [])
     .map(Number)
     .filter((n) => Number.isInteger(n) && n > 0);
 
-  if (questionIds.length === 0 && body.pick && typeof body.pick === 'object') {
-    const pickCount = Math.min(Math.max(parseInt(body.pick.count, 10) || 10, 1), 200);
-    const pickCategory = String(body.pick.category || '').trim();
+  const pick = body.pick && typeof body.pick === 'object' ? body.pick : null;
+
+  if (questionIds.length === 0 && pick && pick.batch) {
+    const batch = Number(pick.batch);
+    if (!Number.isInteger(batch) || batch <= 0) return json({ error: '导入批次不正确' }, 400);
+
+    const picked = await env.DB.prepare(
+      'SELECT id FROM questions WHERE active = 1 AND created_at = ? ORDER BY id ASC'
+    )
+      .bind(batch)
+      .all();
+
+    questionIds = (picked.results || []).map((r) => r.id);
+    if (questionIds.length === 0) {
+      return json({ error: '这一批题目已经没有可用题目了（可能都被下架了），请换一种选题方式' }, 400);
+    }
+  }
+
+  if (questionIds.length === 0 && pick && !pick.batch) {
+    const pickCount = Math.min(Math.max(parseInt(pick.count, 10) || 10, 1), 200);
+    const pickCategory = String(pick.category || '').trim();
     const where = ['active = 1'];
     const params = [];
     if (pickCategory) {
