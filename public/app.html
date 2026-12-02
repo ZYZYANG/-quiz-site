@@ -6,48 +6,69 @@
   <meta name="theme-color" content="#2563eb" />
   <title>答题 · 内部培训答题系统</title>
   <link rel="stylesheet" href="/styles.css" />
+  <script src="/theme.js"></script>
 </head>
 <body>
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand">内部培训答题系统</div>
       <span class="who" id="who"></span>
+      <a class="btn small" href="/profile.html">我的</a>
       <a class="btn small hidden" id="admin-link" href="/admin.html">题库管理</a>
+      <button type="button" class="icon-btn" data-theme-toggle title="切换深色模式">🌙</button>
       <button type="button" class="btn small" id="logout-btn">退出</button>
     </div>
   </header>
 
   <main class="container">
-    <nav class="nav">
-      <button type="button" class="active" data-view="quiz">开始答题</button>
-      <button type="button" data-view="records">我的成绩</button>
-      <button type="button" data-view="wrong">错题本</button>
-    </nav>
-
-    <!-- 开始答题 -->
-    <section id="view-quiz">
-      <div class="card" id="setup-card">
-        <h2>开始一次练习</h2>
-        <p class="muted">每次会从题库中随机抽题，交卷后立即出分并显示解析。</p>
-        <div class="row" style="margin-top:12px">
-          <label class="field grow" style="margin:0">
-            <span>题目数量</span>
-            <select id="count-select">
-              <option value="5">5 题（约 3 分钟）</option>
-              <option value="10" selected>10 题（约 5 分钟）</option>
-              <option value="20">20 题（约 10 分钟）</option>
-              <option value="50">50 题（约 25 分钟）</option>
-            </select>
-          </label>
-          <label class="field grow" style="margin:0">
-            <span>分类</span>
-            <select id="category-select">
-              <option value="">全部题目</option>
-            </select>
-          </label>
+    <!-- 正式考试（从「待办考试」点进来时显示） -->
+    <div class="card hidden" id="exam-head">
+      <div class="row">
+        <div class="grow">
+          <div class="q-meta" style="margin:0">正式考试</div>
+          <h2 style="margin:2px 0 0" id="exam-title"></h2>
         </div>
-        <button type="button" class="btn primary block" id="start-btn" style="margin-top:16px">开始答题</button>
-        <p class="msg" id="quiz-msg"></p>
+        <span class="badge" id="exam-deadline"></span>
+      </div>
+      <p class="muted" style="margin:8px 0 0" id="exam-desc"></p>
+    </div>
+
+    <!-- 答题首页：自由练习 + 待办考试 -->
+    <section id="view-quiz">
+      <div id="practice-home">
+        <div class="card" id="setup-card">
+          <h2>开始一次自由练习</h2>
+          <p class="muted">每次会从题库中随机抽题，交卷后立即出分并显示解析。正式的待办考试在下方，题目和顺序都是固定的。</p>
+          <div class="row" style="margin-top:12px">
+            <label class="field grow" style="margin:0">
+              <span>题目数量</span>
+              <select id="count-select">
+                <option value="5">5 题（约 3 分钟）</option>
+                <option value="10" selected>10 题（约 5 分钟）</option>
+                <option value="20">20 题（约 10 分钟）</option>
+                <option value="50">50 题（约 25 分钟）</option>
+              </select>
+            </label>
+            <label class="field grow" style="margin:0">
+              <span>分类</span>
+              <select id="category-select">
+                <option value="">全部题目</option>
+              </select>
+            </label>
+          </div>
+          <button type="button" class="btn primary block" id="start-btn" style="margin-top:16px">开始答题</button>
+          <p class="msg" id="quiz-msg"></p>
+        </div>
+
+        <div class="card" id="todo-card" hidden>
+          <div class="row" style="margin-bottom:6px">
+            <h2 class="grow" style="margin:0">待办考试</h2>
+            <a class="btn small" href="/profile.html#exams">查看全部</a>
+          </div>
+          <p class="muted" style="margin:0 0 10px">指派给你的正式考核，点进去按固定题目作答，每场只能考一次。</p>
+          <div id="todo-exam-list"></div>
+          <p class="empty" id="todo-empty" hidden>暂时没有待办考试。</p>
+        </div>
       </div>
 
       <div id="quiz-area" hidden>
@@ -63,34 +84,6 @@
       </div>
 
       <div id="result-area" hidden></div>
-    </section>
-
-    <!-- 我的成绩 -->
-    <section id="view-records" hidden>
-      <div class="card">
-        <h2>我的成绩</h2>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr><th>交卷时间</th><th>得分</th><th>答对</th><th>用时</th></tr>
-            </thead>
-            <tbody id="records-body"></tbody>
-          </table>
-        </div>
-        <p class="empty" id="records-empty" hidden>还没有成绩记录，先去答一次题吧。</p>
-      </div>
-    </section>
-
-    <!-- 错题本 -->
-    <section id="view-wrong" hidden>
-      <div class="card" style="padding:12px 16px">
-        <div class="row">
-          <span class="muted grow" id="wrong-count"></span>
-          <button type="button" class="btn small" id="wrong-refresh">刷新</button>
-        </div>
-      </div>
-      <div id="wrong-list"></div>
-      <p class="empty" id="wrong-empty" hidden>还没有错题，继续保持！</p>
     </section>
 
     <p class="footer-note">内部培训使用 · Cloudflare Pages + D1</p>
