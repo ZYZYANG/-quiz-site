@@ -41,11 +41,29 @@ CREATE TABLE IF NOT EXISTS questions (
 CREATE INDEX IF NOT EXISTS idx_questions_category ON questions(category);
 CREATE INDEX IF NOT EXISTS idx_questions_active   ON questions(active);
 
--- 4. 一次答题（一场练习/考核）的总记录
+-- 4. 管理员发布的考试（一场考试 = 一组固定题目 + 截止时间）
+--    注意：已上线的旧库请改用 schema-v2.sql 增量升级，不要重跑本文件到旧库
+CREATE TABLE IF NOT EXISTS exams (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  title         TEXT    NOT NULL,                   -- 考试名称
+  description   TEXT    NOT NULL DEFAULT '',        -- 说明文字
+  question_ids  TEXT    NOT NULL DEFAULT '[]',      -- JSON 数组，顺序就是卷面顺序
+  pass_score    INTEGER NOT NULL DEFAULT 60,        -- 及格线（百分制）
+  deadline      INTEGER NOT NULL,                   -- 截止时间（毫秒时间戳）
+  audience      TEXT    NOT NULL DEFAULT 'all',     -- all 全员 / pick 指定人员
+  assignee_ids  TEXT    NOT NULL DEFAULT '[]',      -- audience=pick 时的用户 id 列表
+  active        INTEGER NOT NULL DEFAULT 1,         -- 1 有效 / 0 已删除
+  created_by    INTEGER NOT NULL DEFAULT 0,         -- 发布人 user id
+  created_at    INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_exams_deadline ON exams(deadline);
+
+-- 5. 一次答题（一场练习/考核）的总记录
 CREATE TABLE IF NOT EXISTS runs (
   id           INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id      INTEGER NOT NULL,
   mode         TEXT    NOT NULL DEFAULT 'practice',  -- practice 练习 / exam 考试
+  exam_id      INTEGER,                              -- 来自哪场考试，练习时为 NULL
   question_ids TEXT    NOT NULL,                     -- JSON 数组，本次抽到的题目 id
   total        INTEGER NOT NULL DEFAULT 0,           -- 总题数
   correct      INTEGER NOT NULL DEFAULT 0,           -- 答对题数
@@ -54,8 +72,9 @@ CREATE TABLE IF NOT EXISTS runs (
   submitted_at INTEGER                               -- NULL 表示还没交卷
 );
 CREATE INDEX IF NOT EXISTS idx_runs_user ON runs(user_id, submitted_at);
+CREATE INDEX IF NOT EXISTS idx_runs_exam ON runs(exam_id, user_id);
 
--- 5. 每一道题的作答明细（成绩记录和错题本都来自这里）
+-- 6. 每一道题的作答明细（成绩记录和错题本都来自这里）
 CREATE TABLE IF NOT EXISTS answers (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
   run_id      INTEGER NOT NULL,
@@ -68,5 +87,5 @@ CREATE TABLE IF NOT EXISTS answers (
 CREATE INDEX IF NOT EXISTS idx_answers_run    ON answers(run_id);
 CREATE INDEX IF NOT EXISTS idx_answers_user_q ON answers(user_id, question_id);
 
--- 6.（可选）管理员账号：第一个注册的账号会自动成为管理员，
+-- 7.（可选）管理员账号：第一个注册的账号会自动成为管理员，
 --    之后想再加管理员，可以用注册页的「管理员注册码」注册。
