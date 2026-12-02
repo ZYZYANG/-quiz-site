@@ -391,3 +391,51 @@ html[data-theme="dark"] .hint-box { background: #101827; }
   .ops-cell { min-width: 0; }
   .stats-grid { grid-template-columns: repeat(2, 1fr); }
 }
+
+/* ============================================================
+   个人主页 - 用户成绩（管理员）
+   ============================================================ */
+.filter-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-bottom: 10px;
+}
+.filter-row input[type="text"],
+.filter-row select {
+  width: auto;
+  flex: 1 1 160px;
+  min-width: 140px;
+  max-width: 100%;
+  padding: 8px 10px;
+  font-size: .88rem;
+  border-radius: 8px;
+}
+.filter-row .btn { flex: 0 0 auto; }
+
+/* 分数颜色：低于 60 红、60-79 橙、80 以上绿（与「我的成绩」的进度条口径一致） */
+.score-low { color: var(--err); font-weight: 700; }
+.score-mid { color: var(--warn); font-weight: 700; }
+.score-good { color: var(--ok); font-weight: 700; }
+.score-none { color: var(--muted); }
+
+/* 可点开的明细行 */
+tr.row-toggle { cursor: pointer; }
+tr.row-toggle:hover { background: #f8fafc; }
+html[data-theme="dark"] tr.row-toggle:hover { background: #202b3f; }
+tr.detail-row > td { background: #f8fafc; padding: 4px 10px 14px; }
+html[data-theme="dark"] tr.detail-row > td { background: #101827; }
+
+.rd-item { border-bottom: 1px dashed var(--line); padding: 10px 0; }
+.rd-item:last-child { border-bottom: 0; }
+.rd-stem { font-weight: 600; margin-bottom: 6px; word-break: break-word; }
+.rd-answers { font-size: .85rem; color: var(--muted); }
+.rd-answers .mine { color: var(--text); font-weight: 600; }
+.rd-answers .ok { color: var(--ok); font-weight: 600; }
+.rd-answers .err { color: var(--err); font-weight: 600; }
+
+/* 应考名单里「已停用」的人：历史成绩仍然保留，只是标灰 */
+tr.inactive-user td { opacity: .6; }
+
+
