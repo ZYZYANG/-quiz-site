@@ -1,7 +1,11 @@
-// 题库管理页：解析 Excel/CSV、批量导入、题目列表、员工列表
+// 题库管理页：解析 Excel/CSV、批量导入、题目列表、考试发布与管理
 (function () {
   const $ = (id) => document.getElementById(id);
-  const state = { parsedItems: [] };
+  const state = {
+    parsedItems: [],
+    selectedQuestionIds: new Set(),
+    selectedUserIds: new Set(),
+  };
 
   const TYPE_LABEL = { single: '单选', multiple: '多选', judge: '判断' };
 
@@ -43,6 +47,13 @@
   function showMsg(node, text, ok) {
     node.textContent = text || '';
     node.className = 'msg ' + (ok ? 'ok' : 'error');
+  }
+
+  function formatTime(ms) {
+    if (!ms) return '-';
+    const d = new Date(ms);
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
   }
 
   // 解析分隔文本：自动识别 Tab（Excel 复制）或逗号（CSV），支持引号包裹
@@ -357,32 +368,247 @@
     }
   }
 
-  // ---------- 员工列表 ----------
-  async function loadUsers() {
-    const body = $('users-body');
-    body.innerHTML = '';
-    $('users-empty').hidden = true;
+  // ---------- 考试：发布表单 ----------
+  function localDatetimeValue(ms) {
+    const d = new Date(ms);
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+
+  function updatePickSelectedCount() {
+    $('pick-selected-count').textContent = `已选 ${state.selectedQuestionIds.size} 道题`;
+  }
+
+  function updateAssigneeCount() {
+    $('assignee-count').textContent = `已选 ${state.selectedUserIds.size} 人`;
+  }
+
+  async function loadCategoriesInto(select) {
+    try {
+      const data = await api('/api/categories');
+      (data.items || []).forEach((item) => {
+        select.appendChild(el('option', { value: item.name, text: `${item.name}（${item.count} 题）` }));
+      });
+    } catch {
+      /* 分类加载失败不影响手动选题 */
+    }
+  }
+
+  async function loadAssignees() {
+    const box = $('assignee-list');
+    box.innerHTML = '';
     try {
       const data = await api('/api/admin/users');
-      const items = data.items || [];
+      const items = (data.items || []).filter((u) => u.active);
       if (items.length === 0) {
-        $('users-empty').hidden = false;
+        box.appendChild(el('div', { class: 'muted', text: '还没有可选的员工' }));
         return;
       }
       items.forEach((u) => {
+        const input = el('input', { type: 'checkbox', value: String(u.id) });
+        if (state.selectedUserIds.has(u.id)) input.checked = true;
+        input.addEventListener('change', () => {
+          if (input.checked) state.selectedUserIds.add(u.id);
+          else state.selectedUserIds.delete(u.id);
+          updateAssigneeCount();
+        });
+        box.appendChild(
+          el('label', {}, [input, el('span', { text: `${u.display_name || u.username}（${u.username}）` })])
+        );
+      });
+      updateAssigneeCount();
+    } catch (err) {
+      box.appendChild(el('div', { class: 'muted', text: err.message || '员工列表加载失败' }));
+    }
+  }
+
+  async function loadPicker(keyword) {
+    const box = $('pick-list');
+    box.innerHTML = '';
+    try {
+      const q = keyword ? '&q=' + encodeURIComponent(keyword) : '';
+      const data = await api('/api/admin/questions?limit=100' + q);
+      const items = data.items || [];
+      if (items.length === 0) {
+        box.appendChild(el('div', { class: 'muted', text: '没有匹配的题目' }));
+        return;
+      }
+      items.forEach((item) => {
+        const input = el('input', { type: 'checkbox', value: String(item.id) });
+        if (state.selectedQuestionIds.has(item.id)) input.checked = true;
+        input.addEventListener('change', () => {
+          if (input.checked) state.selectedQuestionIds.add(item.id);
+          else state.selectedQuestionIds.delete(item.id);
+          updatePickSelectedCount();
+        });
+        box.appendChild(
+          el('label', {}, [
+            input,
+            el('span', { text: `[${TYPE_LABEL[item.type] || item.type}] ${item.stem.slice(0, 46)}${item.stem.length > 46 ? '…' : ''}` }),
+          ])
+        );
+      });
+      box.appendChild(
+        el('div', { class: 'muted', style: 'font-size:.78rem;padding-top:6px', text: `只显示前 ${items.length} 条，用搜索定位其它题目` })
+      );
+    } catch (err) {
+      box.appendChild(el('div', { class: 'muted', text: err.message || '题目加载失败' }));
+    }
+  }
+
+  async function publishExam() {
+    const msg = $('exam-msg');
+    const title = $('exam-title').value.trim();
+    const deadlineRaw = $('exam-deadline').value;
+
+    if (!title) return showMsg(msg, '请填写考试名称', false);
+    if (!deadlineRaw) return showMsg(msg, '请选择截止时间', false);
+
+    const deadline = new Date(deadlineRaw).getTime();
+    if (!Number.isFinite(deadline)) return showMsg(msg, '截止时间格式不正确', false);
+    if (deadline <= Date.now()) return showMsg(msg, '截止时间必须晚于现在', false);
+
+    const audience = $('exam-audience').value;
+    const assigneeIds = Array.from(state.selectedUserIds);
+    if (audience === 'pick' && assigneeIds.length === 0) {
+      return showMsg(msg, '选择「指定人员」时至少要勾选一个员工', false);
+    }
+
+    const body = {
+      title,
+      description: $('exam-desc').value.trim(),
+      pass_score: Number($('exam-pass').value) || 60,
+      deadline,
+      audience,
+      assignee_ids: audience === 'pick' ? assigneeIds : [],
+    };
+
+    if ($('pick-mode').value === 'manual') {
+      if (state.selectedQuestionIds.size === 0) return showMsg(msg, '请至少勾选一道题目', false);
+      body.question_ids = Array.from(state.selectedQuestionIds);
+    } else {
+      body.pick = {
+        category: $('pick-category').value,
+        count: Number($('pick-count').value) || 10,
+      };
+    }
+
+    $('exam-publish').disabled = true;
+    showMsg(msg, '正在发布…', true);
+
+    try {
+      const result = await api('/api/admin/exams', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      showMsg(msg, `发布成功：共 ${result.question_count} 道题。员工在「我的 → 待办考试」里就能看到了。`, true);
+      $('exam-title').value = '';
+      $('exam-desc').value = '';
+      state.selectedQuestionIds.clear();
+      state.selectedUserIds.clear();
+      updatePickSelectedCount();
+      updateAssigneeCount();
+      loadExams();
+    } catch (err) {
+      showMsg(msg, err.message || '发布失败', false);
+    } finally {
+      $('exam-publish').disabled = false;
+    }
+  }
+
+  // ---------- 考试：列表与名单 ----------
+  async function loadExams() {
+    const body = $('exam-body');
+    body.innerHTML = '';
+    $('exam-empty').hidden = true;
+    $('exam-list-msg').textContent = '';
+
+    try {
+      const data = await api('/api/admin/exams');
+      const items = data.items || [];
+      if (items.length === 0) {
+        $('exam-empty').hidden = false;
+        return;
+      }
+
+      items.forEach((exam) => {
+        const detailBtn = el('button', { type: 'button', class: 'btn small', text: '查看名单' });
+        detailBtn.addEventListener('click', () => showDetail(exam.id, exam.title));
+
+        const cancelBtn = el('button', { type: 'button', class: 'btn small danger', text: '取消' });
+        cancelBtn.addEventListener('click', async () => {
+          if (!window.confirm(`取消「${exam.title}」？员工将不再看到这场考试，已交卷的成绩保留。`)) return;
+          try {
+            await api('/api/admin/exams?id=' + exam.id, { method: 'DELETE' });
+            loadExams();
+          } catch (err) {
+            showMsg($('exam-list-msg'), err.message || '取消失败', false);
+          }
+        });
+
         body.appendChild(
           el('tr', {}, [
-            el('td', { text: u.username }),
-            el('td', { text: u.display_name || '' }),
-            el('td', { text: u.role === 'admin' ? '管理员' : '员工' }),
-            el('td', { class: 'num', text: String(u.exam_count || 0) }),
-            el('td', { class: 'num', text: u.last_exam_at ? new Date(u.last_exam_at).toLocaleString() : '-' }),
+            el('td', {}, [
+              el('div', { text: exam.title }),
+              exam.description ? el('div', { class: 'muted', style: 'font-size:.78rem', text: exam.description }) : null,
+            ]),
+            el('td', { class: 'num', text: String(exam.question_count) }),
+            el('td', { class: 'num', text: `${exam.pass_score} 分` }),
+            el('td', { class: 'num', text: formatTime(exam.deadline) }),
+            el('td', { class: 'num', text: `${exam.done_count} / ${exam.assignee_count}` }),
+            el('td', {}, [
+              exam.expired
+                ? el('span', { class: 'badge', text: '已截止' })
+                : el('span', { class: 'badge ok', text: '进行中' }),
+            ]),
+            el('td', { class: 'ops-cell' }, [el('div', { class: 'user-ops' }, [detailBtn, cancelBtn])]),
           ])
         );
       });
     } catch (err) {
-      $('users-empty').hidden = false;
-      $('users-empty').textContent = err.message || '加载失败';
+      showMsg($('exam-list-msg'), err.message || '加载失败', false);
+    }
+  }
+
+  async function showDetail(id, title) {
+    const box = $('exam-detail');
+    const body = $('detail-body');
+    box.hidden = false;
+    $('detail-title').textContent = `参考名单 · ${title}`;
+    body.innerHTML = '';
+    body.appendChild(el('tr', {}, [el('td', { colspan: '5', class: 'empty', text: '加载中…' })]));
+
+    try {
+      const data = await api('/api/admin/exams?id=' + id);
+      body.innerHTML = '';
+      const list = data.participants || [];
+      if (list.length === 0) {
+        body.appendChild(el('tr', {}, [el('td', { colspan: '5', class: 'empty', text: '这场考试还没有指定参与人' })]));
+        return;
+      }
+      const STATUS = {
+        pending: ['待考', ''],
+        passed: ['已通过', 'ok'],
+        failed: ['未通过', 'err'],
+        missing: ['未参考', 'err'],
+      };
+      list.forEach((p) => {
+        const meta = STATUS[p.status] || [p.status, ''];
+        body.appendChild(
+          el('tr', {}, [
+            el('td', { text: p.username }),
+            el('td', { text: p.display_name || '' }),
+            el('td', {}, [el('span', { class: 'badge ' + meta[1], text: meta[0] })]),
+            el('td', { class: 'num', text: p.score === null ? '-' : p.score + ' 分' }),
+            el('td', { class: 'num', text: p.submitted_at ? formatTime(p.submitted_at) : '-' }),
+          ])
+        );
+      });
+      box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } catch (err) {
+      body.innerHTML = '';
+      body.appendChild(el('tr', {}, [el('td', { colspan: '5', class: 'empty', text: err.message || '加载失败' })]));
     }
   }
 
@@ -412,11 +638,11 @@
     document.querySelectorAll('.nav button').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.view === name);
     });
-    ['import', 'list', 'users'].forEach((key) => {
+    ['import', 'list', 'exams'].forEach((key) => {
       $('view-' + key).hidden = key !== name;
     });
     if (name === 'list') loadList($('search-input').value.trim());
-    if (name === 'users') loadUsers();
+    if (name === 'exams') loadExams();
   }
 
   async function init() {
@@ -440,6 +666,7 @@
       btn.addEventListener('click', () => switchView(btn.dataset.view));
     });
 
+    // 导入
     $('check-btn').addEventListener('click', checkData);
     $('import-btn').addEventListener('click', doImport);
     $('file-btn').addEventListener('click', () => $('import-file').click());
@@ -448,10 +675,48 @@
       if (file) readFile(file);
       event.target.value = '';
     });
+
+    // 题库列表
     $('search-btn').addEventListener('click', () => loadList($('search-input').value.trim()));
     $('search-input').addEventListener('keydown', (event) => {
       if (event.key === 'Enter') loadList($('search-input').value.trim());
     });
+
+    // 考试发布表单
+    $('exam-deadline').value = localDatetimeValue(Date.now() + 7 * 86400000);
+    await loadCategoriesInto($('pick-category'));
+
+    $('exam-audience').addEventListener('change', () => {
+      const pick = $('exam-audience').value === 'pick';
+      $('assignee-box').hidden = !pick;
+      if (pick) loadAssignees();
+    });
+
+    $('pick-mode').addEventListener('change', () => {
+      const manual = $('pick-mode').value === 'manual';
+      $('manual-box').hidden = !manual;
+      $('random-box').hidden = manual;
+      if (manual) loadPicker($('pick-search').value.trim());
+    });
+
+    $('pick-search-btn').addEventListener('click', () => loadPicker($('pick-search').value.trim()));
+    $('pick-search').addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') loadPicker($('pick-search').value.trim());
+    });
+    $('pick-clear').addEventListener('click', () => {
+      state.selectedQuestionIds.clear();
+      updatePickSelectedCount();
+      document.querySelectorAll('#pick-list input[type="checkbox"]').forEach((box) => {
+        box.checked = false;
+      });
+    });
+
+    $('exam-publish').addEventListener('click', publishExam);
+    $('exam-reload').addEventListener('click', loadExams);
+    $('detail-close').addEventListener('click', () => {
+      $('exam-detail').hidden = true;
+    });
+
     $('logout-btn').addEventListener('click', async () => {
       try {
         await fetch('/api/logout', { method: 'POST', credentials: 'same-origin' });
