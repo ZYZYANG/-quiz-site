@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#2563eb" />
+  <title>我的 · 内部培训答题系统</title>
+  <link rel="stylesheet" href="/styles.css" />
+  <script src="/theme.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">内部培训答题系统</div>
+      <span class="who" id="who"></span>
+      <a class="btn small" href="/app.html">开始答题</a>
+      <a class="btn small hidden" id="admin-link" href="/admin.html">题库管理</a>
+      <button type="button" class="icon-btn" data-theme-toggle title="切换深色模式">🌙</button>
+      <button type="button" class="btn small" id="logout-btn">退出</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <nav class="nav">
+      <button type="button" class="active" data-view="overview">概览</button>
+      <button type="button" data-view="exams">待办考试 <span id="exam-dot" hidden>•</span></button>
+      <button type="button" data-view="records">我的成绩</button>
+      <button type="button" data-view="wrong">错题本</button>
+      <button type="button" data-view="account">账号</button>
+      <button type="button" data-view="users" id="users-tab" hidden>用户管理</button>
+    </nav>
+
+    <!-- 概览 -->
+    <section id="view-overview">
+      <div class="notice" id="pending-notice" hidden>
+        <span class="grow" id="pending-text"></span>
+        <button type="button" class="btn small primary" id="pending-go">去考试</button>
+      </div>
+
+      <div class="stats-grid" id="stats-grid">
+        <div class="stat-card"><div class="stat-value" id="stat-count">-</div><div class="stat-label">考试次数</div></div>
+        <div class="stat-card"><div class="stat-value" id="stat-avg">-</div><div class="stat-label">平均分</div></div>
+        <div class="stat-card"><div class="stat-value" id="stat-best">-</div><div class="stat-label">最高分</div></div>
+        <div class="stat-card"><div class="stat-value" id="stat-rate">-</div><div class="stat-label">总正确率</div></div>
+        <div class="stat-card"><div class="stat-value" id="stat-wrong">-</div><div class="stat-label">错题数</div></div>
+      </div>
+
+      <div class="card">
+        <h2>分类正确率</h2>
+        <p class="muted" style="margin-top:0">正确率低的知识点，建议去错题本重点复习。</p>
+        <div id="category-bars"></div>
+        <p class="empty" id="category-empty" hidden>还没有作答记录，先去答一次题吧。</p>
+      </div>
+    </section>
+
+    <!-- 待办考试 -->
+    <section id="view-exams" hidden>
+      <div class="card" style="padding:12px 16px">
+        <div class="row">
+          <span class="muted grow" id="exam-summary">加载中…</span>
+          <button type="button" class="btn small" id="exam-refresh">刷新</button>
+        </div>
+      </div>
+      <div id="exam-list"></div>
+      <p class="empty" id="exam-empty" hidden>暂时没有指派给你的考试。</p>
+    </section>
+
+    <!-- 我的成绩 -->
+    <section id="view-records" hidden>
+      <div class="card">
+        <div class="row" style="margin-bottom:12px">
+          <h2 class="grow" style="margin:0">我的成绩</h2>
+          <button type="button" class="btn small" id="export-records">导出 CSV</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>交卷时间</th><th>得分</th><th>答对</th><th>用时</th><th>类型</th></tr>
+            </thead>
+            <tbody id="records-body"></tbody>
+          </table>
+        </div>
+        <p class="empty" id="records-empty" hidden>还没有成绩记录，先去答一次题吧。</p>
+      </div>
+    </section>
+
+    <!-- 错题本 -->
+    <section id="view-wrong" hidden>
+      <div class="card" style="padding:12px 16px">
+        <div class="row">
+          <span class="muted grow" id="wrong-count"></span>
+          <button type="button" class="btn small" id="wrong-retry">用错题组一套卷子</button>
+          <button type="button" class="btn small" id="wrong-refresh">刷新</button>
+        </div>
+      </div>
+      <div id="wrong-list"></div>
+      <p class="empty" id="wrong-empty" hidden>还没有错题，继续保持！</p>
+    </section>
+
+    <!-- 账号 -->
+    <section id="view-account" hidden>
+      <div class="card">
+        <h2>账号信息</h2>
+        <div class="table-wrap">
+          <table>
+            <tbody>
+              <tr><th>登录名</th><td id="acc-username">-</td></tr>
+              <tr><th>姓名</th><td id="acc-display">-</td></tr>
+              <tr><th>角色</th><td id="acc-role">-</td></tr>
+              <tr><th>注册时间</th><td id="acc-created">-</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>修改密码</h2>
+        <p class="muted" style="margin-top:0">改完之后其它设备上的登录会失效，需要用新密码重新登录。</p>
+        <label class="field">
+          <span>当前密码</span>
+          <input type="password" id="pwd-old" autocomplete="current-password" placeholder="请输入现在用的密码" />
+        </label>
+        <label class="field">
+          <span>新密码（至少 6 位）</span>
+          <input type="password" id="pwd-new" autocomplete="new-password" placeholder="建议字母加数字" />
+        </label>
+        <label class="field">
+          <span>再输一次新密码</span>
+          <input type="password" id="pwd-confirm" autocomplete="new-password" placeholder="两次要一致" />
+        </label>
+        <button type="button" class="btn primary block" id="pwd-submit">保存新密码</button>
+        <p class="msg" id="pwd-msg"></p>
+      </div>
+    </section>
+
+    <!-- 用户管理（仅管理员） -->
+    <section id="view-users" hidden>
+      <div class="card">
+        <div class="row" style="margin-bottom:12px">
+          <h2 class="grow" style="margin:0">用户管理</h2>
+          <button type="button" class="btn small" id="users-refresh">刷新</button>
+        </div>
+        <p class="muted" style="margin-top:0">
+          停用后该员工立即无法登录；重置密码会生成一次性临时密码；删除会永久清除该员工的成绩和错题。
+        </p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>登录名</th><th>姓名</th><th>角色</th><th>状态</th>
+                <th>已考次数</th><th>考试完成</th><th>最近考试</th><th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="users-body"></tbody>
+          </table>
+        </div>
+        <p class="empty" id="users-empty" hidden>还没有员工注册。</p>
+        <p class="msg" id="users-msg"></p>
+      </div>
+    </section>
+
+    <p class="footer-note">内部培训使用 · Cloudflare Pages + D1</p>
+  </main>
+
+  <script src="/profile.js"></script>
+</body>
+</html>
